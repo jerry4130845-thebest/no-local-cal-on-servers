@@ -1,0 +1,44 @@
+name: NLCS build
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'build'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: nlcs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build with Gradle wrapper
+        run: |
+          chmod +x gradlew
+          ./gradlew build
+      - name: Verify client JAR
+        run: |
+          python3 - <<'PY'
+          import tomllib, zipfile
+          from pathlib import Path
+          jar = Path('build/libs/nlcs-0.1.jar')
+          with zipfile.ZipFile(jar) as z:
+              meta = tomllib.loads(z.read('META-INF/neoforge.mods.toml').decode())
+              assert [(m['modId'], m['version']) for m in meta['mods']] == [('nlcs', '0.1')]
+              for cls in ('Nlcs', 'client/ClientBootstrap'):
+                  assert z.read('dev/nlcs/' + cls + '.class').startswith(bytes.fromhex('cafebabe'))
+          print(jar, jar.stat().st_size, 'bytes')
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          path: nlcs/build/libs/nlcs-0.1.jar
+          archive: false
+          if-no-files-found: error
